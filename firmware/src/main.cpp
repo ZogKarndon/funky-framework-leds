@@ -121,10 +121,37 @@ static void setVisualPixel(uint8_t x, uint8_t y, uint8_t r, uint8_t g, uint8_t b
 //   • three layered swells at different speeds / spatial freqs
 //   • standing-wave sway (sin(across)*sin(t)) — morphs in place
 //   • foam brightening at crests
+//   • deep-blue → sea-green → foam palette (values from 77786a2-era look)
 // Slow cycles (millis):
-//   • colors: full rainbow once every COLOR_PERIOD_MS (2 min), starting at blue
+//   • colors: hue-rotate that Pacifica palette through a full rainbow every
+//     COLOR_PERIOD_MS (2 min); travel 0 keeps the usual blue start
 //   • waves: swell orientation rotates 360° every WAVE_ROTATE_MS (5 min)
 // Mapping still via xyToStripPixel; brightness 16/48 unchanged.
+static void rgbToHsv(float r, float g, float b, float &h, float &s, float &v) {
+  const float maxc = fmaxf(r, fmaxf(g, b));
+  const float minc = fminf(r, fminf(g, b));
+  v = maxc;
+  const float d = maxc - minc;
+  if (maxc <= 1e-6f) {
+    h = 0.0f;
+    s = 0.0f;
+    return;
+  }
+  s = d / maxc;
+  if (d <= 1e-6f) {
+    h = 0.0f;
+    return;
+  }
+  if (maxc == r) {
+    h = (g - b) / d + (g < b ? 6.0f : 0.0f);
+  } else if (maxc == g) {
+    h = (b - r) / d + 2.0f;
+  } else {
+    h = (r - g) / d + 4.0f;
+  }
+  h /= 6.0f;
+}
+
 static void hsvToRgb(float h, float s, float v, float &r, float &g, float &b) {
   h = h - floorf(h);
   const float sector = floorf(h * 6.0f);
@@ -142,10 +169,34 @@ static void hsvToRgb(float h, float s, float v, float &r, float &g, float &b) {
   }
 }
 
+static void pacificaShadeRgb(float shade, float &pr, float &pg, float &pb) {
+  if (shade < kShadeStopA) {
+    const float f = shade / kShadeStopA;
+    pr = kPal0R + (kPal1R - kPal0R) * f;
+    pg = kPal0G + (kPal1G - kPal0G) * f;
+    pb = kPal0B + (kPal1B - kPal0B) * f;
+  } else if (shade < kShadeStopB) {
+    const float f = (shade - kShadeStopA) / (kShadeStopB - kShadeStopA);
+    pr = kPal1R + (kPal2R - kPal1R) * f;
+    pg = kPal1G + (kPal2G - kPal1G) * f;
+    pb = kPal1B + (kPal2B - kPal1B) * f;
+  } else if (shade < kShadeStopC) {
+    const float f = (shade - kShadeStopB) / (kShadeStopC - kShadeStopB);
+    pr = kPal2R + (kPal3R - kPal2R) * f;
+    pg = kPal2G + (kPal3G - kPal2G) * f;
+    pb = kPal2B + (kPal3B - kPal2B) * f;
+  } else {
+    const float f = (shade - kShadeStopC) / (1.0f - kShadeStopC);
+    pr = kPal3R + (kPal4R - kPal3R) * f;
+    pg = kPal3G + (kPal4G - kPal3G) * f;
+    pb = kPal3B + (kPal4B - kPal3B) * f;
+  }
+}
+
 static void renderFlowFrame() {
   const float t = (float)animPhase * kAnimPhaseScale;
   const unsigned long nowMs = millis();
-  // Rainbow walk starts at usual Pacifica blue, not red/white (hue 0).
+  // 2-min rainbow as designed: absolute hue = blue start + travel.
   const float colorHue =
       kHueStartBlue +
       (float)(nowMs % COLOR_PERIOD_MS) / (float)COLOR_PERIOD_MS;
@@ -230,20 +281,23 @@ static void renderFlowFrame() {
         shade = 1.0f;
       }
 
-      const float hue =
-          colorHue + kHueAcrossSpread * (across / period) + kHueFoamShift * foam;
-      float sat = kSatBase + kSatDepthGain * depth - kSatFoamLoss * foam;
-      if (sat < 0.0f) {
-        sat = 0.0f;
-      } else if (sat > 1.0f) {
-        sat = 1.0f;
-      }
-      const float val = kValBase + kValShadeGain * shade;
+      // Restored Pacifica navy→teal→seafoam stops, then foam whitening + bri.
       float pr, pg, pb;
-      hsvToRgb(hue, sat, val, pr, pg, pb);
+      pacificaShadeRgb(shade, pr, pg, pb);
       pr += (1.0f - pr) * foam * kFoamWhitenR;
       pg += (1.0f - pg) * foam * kFoamWhitenG;
       pb += (1.0f - pb) * foam * kFoamWhitenB;
+      const float bri = kBriBase + kBriShadeGain * shade;
+      pr *= bri;
+      pg *= bri;
+      pb *= bri;
+
+      // Keep 2-min rainbow: shift Pacifica hue relative to blue start + travel.
+      float hh, ss, vv;
+      rgbToHsv(pr, pg, pb, hh, ss, vv);
+      hh = colorHue + (hh - kHueStartBlue) + kHueAcrossSpread * (across / period) +
+           kHueFoamShift * foam;
+      hsvToRgb(hh, ss, vv, pr, pg, pb);
 
       const uint8_t r = (uint8_t)lroundf(pr * 255.0f);
       const uint8_t g = (uint8_t)lroundf(pg * 255.0f);
