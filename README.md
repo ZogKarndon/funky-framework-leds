@@ -182,7 +182,9 @@ BOOT
 ## Notes
 
 - Default brightness is **16** (of 255); firmware and tray app hard-cap at **48**.
-- Animation: Pacifica-inspired layered soft bars (~3–5 px) on the visual 9×32 map — multi-swell horizontal drift, standing-wave sway, foam crests (via `xyToStripPixel`).
+- Animation: Pacifica-inspired layered soft bars (~3–5 px) on the visual 9×32 map — multi-swell drift, standing-wave sway, foam crests (via `xyToStripPixel`).
+  - **Colors:** full rainbow once every **2 minutes**
+  - **Waves:** swell orientation rotates **360° every 5 minutes**
 - Tray brightness hotkeys step by **1** (clamped to 0–48).
 - Dual panels: tray discovers all matching COM ports and fans out ON/OFF/brightness to each.
 - `BOOT` / `BOOTLOADER` jumps to the UF2 bootloader without flipping the DIP switch (handy for reflashing).
