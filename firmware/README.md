@@ -3,6 +3,9 @@
 Stand-alone flowing RGB animation + USB CDC power/brightness control for
 Framework 16 RGB LED Matrix modules (8×36 wiring → visual 9×32; see docs/LED_MAP.md).
 
+Animation periods: **rainbow colors every 2 minutes**; **wave orientation 360° every 5 minutes**
+(`COLOR_PERIOD_MS` / `WAVE_ROTATE_MS` in `include/config.h`).
+
 ## Layout
 
 ```

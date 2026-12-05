@@ -119,21 +119,53 @@ static void setVisualPixel(uint8_t x, uint8_t y, uint8_t r, uint8_t g, uint8_t b
 // Pacifica-inspired soft bars on the visual 9×32 map.
 // Borrowed from cosmic-unicorn-animartrix pacifica.hpp:
 //   • three layered swells at different speeds / spatial freqs
-//   • standing-wave Y sway (sin(y)*sin(t)) — morphs in place, no Y-scroll
+//   • standing-wave sway (sin(across)*sin(t)) — morphs in place
 //   • foam brightening at crests
-//   • deep-blue → sea-green → foam palette
-// Still: crests travel in visual X; span full visual Y; xyToStripPixel unchanged.
-static void renderFlowFrame() {
-  const float t = (float)animPhase * 0.045f;
-  const float widthF = (float)MATRIX_WIDTH;
+// Slow cycles (millis):
+//   • colors: full rainbow once every COLOR_PERIOD_MS (2 min)
+//   • waves: swell orientation rotates 360° every WAVE_ROTATE_MS (5 min)
+// Mapping still via xyToStripPixel; brightness 16/48 unchanged.
+static void hsvToRgb(float h, float s, float v, float &r, float &g, float &b) {
+  h = h - floorf(h);
+  const float i = floorf(h * 6.0f);
+  const float f = h * 6.0f - i;
+  const float p = v * (1.0f - s);
+  const float q = v * (1.0f - f * s);
+  const float tv = v * (1.0f - (1.0f - f) * s);
+  switch ((int)i % 6) {
+    case 0: r = v; g = tv; b = p; break;
+    case 1: r = q; g = v; b = p; break;
+    case 2: r = p; g = v; b = tv; break;
+    case 3: r = p; g = q; b = v; break;
+    case 4: r = tv; g = p; b = v; break;
+    default: r = v; g = p; b = q; break;
+  }
+}
 
-  // Three Pacifica-like layers: speed (cols/unit-t), half-width (cols),
-  // weight, Y-sway amp (cols), Y spatial freq, sway time freq, phase.
+static void renderFlowFrame() {
+  const float twopi = 6.2831853f;
+  const float t = (float)animPhase * 0.045f;  // fast Pacifica layer motion
+  const unsigned long nowMs = millis();
+  const float colorHue =
+      (float)(nowMs % COLOR_PERIOD_MS) / (float)COLOR_PERIOD_MS;  // 0..1 / 2 min
+  const float waveAngle =
+      (float)(nowMs % WAVE_ROTATE_MS) / (float)WAVE_ROTATE_MS * twopi;  // / 5 min
+  const float ca = cosf(waveAngle);
+  const float sa = sinf(waveAngle);
+  // Spatial wrap along the rotated swell axis (panel diagonal).
+  const float period =
+      sqrtf((float)MATRIX_WIDTH * (float)MATRIX_WIDTH +
+            (float)MATRIX_HEIGHT * (float)MATRIX_HEIGHT);
+  const float midX = 0.5f * (float)MATRIX_WIDTH;
+  const float midY = 0.5f * (float)MATRIX_HEIGHT;
+
+  // Three Pacifica-like layers: speed (periods/unit-t), half-width (cols),
+  // weight, sway amp, across-axis spatial freq, sway time freq, phase.
   const float speed[3] = {0.55f, -0.38f, 0.22f};
   const float halfW[3] = {2.1f, 1.6f, 1.35f};  // ~3–5 px full width
   const float weight[3] = {0.50f, 0.32f, 0.22f};
   const float swayAmp[3] = {0.55f, 0.40f, 0.28f};
-  const float yFreq[3] = {0.22f, 0.35f, 0.48f};
+  const float acrossFreq[3] = {0.22f, 0.35f, 0.48f};
   const float swayT[3] = {0.70f, 1.15f, 1.60f};
   const float phase[3] = {0.0f, 2.1f, 4.0f};
 
@@ -143,24 +175,36 @@ static void renderFlowFrame() {
 
   for (uint8_t y = 0; y < MATRIX_HEIGHT; y++) {
     const float yf = (float)y;
-    // Mild static width breathe along height (not time-translated).
+    const float cy = yf + 0.5f - midY;
+    // Mild static width breathe (not time-translated).
     const float widthScale = 1.0f + 0.15f * sinf(yf * 0.20f);
 
     for (uint8_t x = 0; x < MATRIX_WIDTH; x++) {
+      const float cx = (float)x + 0.5f - midX;
+      // Rotate into swell frame: along = wave normal, across = crest tangent.
+      const float along = cx * ca + cy * sa;
+      const float across = -cx * sa + cy * ca;
+
       float depth = 0.0f;
       float foam = 0.0f;
 
       for (uint8_t L = 0; L < 3; L++) {
-        // Standing-wave sway: shape along Y morphs with time, does not scroll.
-        const float sway =
-            swayAmp[L] * sinf(yf * yFreq[L]) * sinf(t * swayT[L] + phase[L]);
-        float crest = fmodf(t * speed[L] * widthF + phase[L] * 1.3f + sway, widthF);
+        // Standing-wave sway along the crest (perpendicular to travel).
+        const float sway = swayAmp[L] * sinf(across * acrossFreq[L]) *
+                           sinf(t * swayT[L] + phase[L]);
+        float crest =
+            fmodf(t * speed[L] * period + phase[L] * 1.3f + sway, period);
         if (crest < 0.0f) {
-          crest += widthF;
+          crest += period;
         }
 
-        float d = fabsf((float)x + 0.5f - crest);
-        const float wrap = widthF - d;
+        // Wrap distance between pixel projection and crest on the swell axis.
+        float alongMod = fmodf(along, period);
+        if (alongMod < 0.0f) {
+          alongMod += period;
+        }
+        float d = fabsf(alongMod - crest);
+        const float wrap = period - d;
         if (wrap < d) {
           d = wrap;
         }
@@ -189,43 +233,30 @@ static void renderFlowFrame() {
         foam = 1.0f;
       }
 
-      // Deep navy → teal → seafoam (Pacifica stops), then foam whitening.
+      // Shade from layered depth + foam; hue walks the rainbow every 2 min.
       float shade = depth * (0.82f + 0.18f * (yf / (float)(MATRIX_HEIGHT - 1)));
       shade += foam * 0.30f;
       if (shade > 1.0f) {
         shade = 1.0f;
       }
 
-      float pr, pg, pb;
-      if (shade < 0.25f) {
-        const float f = shade / 0.25f;
-        pr = 0.02f + (0.00f - 0.02f) * f;
-        pg = 0.05f + (0.12f - 0.05f) * f;
-        pb = 0.14f + (0.36f - 0.14f) * f;
-      } else if (shade < 0.55f) {
-        const float f = (shade - 0.25f) / 0.30f;
-        pr = 0.00f + (0.02f - 0.00f) * f;
-        pg = 0.12f + (0.42f - 0.12f) * f;
-        pb = 0.36f + (0.50f - 0.36f) * f;
-      } else if (shade < 0.80f) {
-        const float f = (shade - 0.55f) / 0.25f;
-        pr = 0.02f + (0.20f - 0.02f) * f;
-        pg = 0.42f + (0.70f - 0.42f) * f;
-        pb = 0.50f + (0.62f - 0.50f) * f;
-      } else {
-        const float f = (shade - 0.80f) / 0.20f;
-        pr = 0.20f + (0.65f - 0.20f) * f;
-        pg = 0.70f + (0.90f - 0.70f) * f;
-        pb = 0.62f + (0.88f - 0.62f) * f;
+      const float hue = colorHue + 0.08f * (across / period) + 0.04f * foam;
+      float sat = 0.55f + 0.35f * depth - 0.45f * foam;
+      if (sat < 0.0f) {
+        sat = 0.0f;
+      } else if (sat > 1.0f) {
+        sat = 1.0f;
       }
+      const float val = 0.22f + 0.78f * shade;
+      float pr, pg, pb;
+      hsvToRgb(hue, sat, val, pr, pg, pb);
       pr += (1.0f - pr) * foam * 0.75f;
       pg += (1.0f - pg) * foam * 0.80f;
       pb += (1.0f - pb) * foam * 0.70f;
 
-      const float bri = 0.50f + 0.50f * shade;
-      const uint8_t r = (uint8_t)lroundf(pr * bri * 255.0f);
-      const uint8_t g = (uint8_t)lroundf(pg * bri * 255.0f);
-      const uint8_t b = (uint8_t)lroundf(pb * bri * 255.0f);
+      const uint8_t r = (uint8_t)lroundf(pr * 255.0f);
+      const uint8_t g = (uint8_t)lroundf(pg * 255.0f);
+      const uint8_t b = (uint8_t)lroundf(pb * 255.0f);
       setVisualPixel(x, y, r, g, b);
     }
   }
