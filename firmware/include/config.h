@@ -28,31 +28,39 @@ static const uint8_t MAX_BRIGHTNESS = 48;
 static const unsigned long COLOR_PERIOD_MS = 120000UL;  // full rainbow / 2 min
 static const unsigned long WAVE_ROTATE_MS = 300000UL;   // swell axis 360° / 5 min
 
-// Pacifica layer / color tuning (HSV hue 0 = red; blue ≈ 0.61).
+// Pacifica layer / color tuning.
+// Palette/foam/bri values restored from the pre-HSV look (commit 77786a2 era);
+// hue is still walked through a full rainbow every COLOR_PERIOD_MS from blue.
 static const float kTwoPi = 6.2831853f;
 static const float kAnimPhaseScale = 0.045f;
-static const float kHueStartBlue = 0.61f;  // rainbow walk starts at usual blue
+static const float kHueStartBlue = 0.61f;  // docs: Pacifica start; travel adds to hue
 static const float kHueAcrossSpread = 0.06f;
 static const float kHueFoamShift = 0.03f;
-static const float kSatBase = 0.30f;       // soft / less saturated
-static const float kSatDepthGain = 0.18f;
-static const float kSatFoamLoss = 0.42f;   // crests desaturate harder → whiter foam
-static const float kValBase = 0.08f;       // deeper troughs / darker wave body
-static const float kValShadeGain = 0.48f;
-static const float kShadeDepthBase = 0.62f;
-static const float kShadeDepthYGain = 0.14f;
-static const float kShadeFoamGain = 0.55f;  // foam lifts shade more vs body
-static const float kFoamWhitenR = 0.62f;    // stronger crest highlight
-static const float kFoamWhitenG = 0.70f;
-static const float kFoamWhitenB = 0.58f;
+static const float kShadeDepthBase = 0.82f;
+static const float kShadeDepthYGain = 0.18f;
+static const float kShadeFoamGain = 0.30f;
+static const float kFoamWhitenR = 0.75f;
+static const float kFoamWhitenG = 0.80f;
+static const float kFoamWhitenB = 0.70f;
+static const float kBriBase = 0.50f;
+static const float kBriShadeGain = 0.50f;
 static const float kWidthBreatheAmp = 0.15f;
 static const float kWidthBreatheFreq = 0.20f;
 static const float kCrestPhaseScale = 1.3f;
-static const float kFoamCrestBase = 0.78f;
-static const float kFoamCrestPrimaryBoost = 0.32f;
-static const float kFoamCrestBias = 0.22f;  // foam forms sooner on crests
-static const float kFoamAccumGain = 2.4f;
+static const float kFoamCrestBase = 0.65f;
+static const float kFoamCrestPrimaryBoost = 0.20f;
+static const float kFoamCrestBias = 0.35f;
+static const float kFoamAccumGain = 1.8f;
 static const float kDepthFoamEpsilon = 0.02f;
+// Pacifica shade stops + RGB corners (navy → teal → seafoam).
+static const float kShadeStopA = 0.25f;
+static const float kShadeStopB = 0.55f;
+static const float kShadeStopC = 0.80f;
+static const float kPal0R = 0.02f, kPal0G = 0.05f, kPal0B = 0.14f;
+static const float kPal1R = 0.00f, kPal1G = 0.12f, kPal1B = 0.36f;
+static const float kPal2R = 0.02f, kPal2G = 0.42f, kPal2B = 0.50f;
+static const float kPal3R = 0.20f, kPal3G = 0.70f, kPal3B = 0.62f;
+static const float kPal4R = 0.65f, kPal4G = 0.90f, kPal4B = 0.88f;
 static const float kLayerSpeed[3] = {0.55f, -0.38f, 0.22f};
 static const float kLayerHalfW[3] = {2.1f, 1.6f, 1.35f};
 static const float kLayerWeight[3] = {0.50f, 0.32f, 0.22f};
